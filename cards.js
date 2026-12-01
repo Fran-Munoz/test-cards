@@ -2931,10 +2931,12 @@
   const SW = 180,
     SH = 320,
     SS = 6;
-  let baseCache = { serial: null, cv: null };
+  let baseCache = { key: null, cv: null };
   // Todo menos la carta (se dibuja una vez; la carta cambia en cada cuadro del video)
-  function storyBase(card) {
-    if (baseCache.serial === card.serial && baseCache.cv) return baseCache.cv;
+  function storyBase(card, SS) {
+    SS = SS || 6;
+    const key = card.serial + "@" + SS;
+    if (baseCache.key === key && baseCache.cv) return baseCache.cv;
     const c = mk(SW * SS, SH * SS),
       x = c.getContext("2d");
     x.imageSmoothingEnabled = false;
@@ -2980,14 +2982,15 @@
     drawText(g, "CREADO POR @PANCHAGATOFLOREADO", SW / 2, 311, "#5f7a69", {
       align: "center",
     });
-    baseCache = { serial: card.serial, cv: c };
+    baseCache = { key, cv: c };
     return c;
   }
   // Pinta un cuadro de la historia (fondo + sombra + carta) en el contexto dado
-  function storyDraw(x, card, o) {
+  function storyDraw(x, card, o, SS) {
+    SS = SS || 6;
     x.imageSmoothingEnabled = false;
     x.globalAlpha = 1;
-    x.drawImage(storyBase(card), 0, 0);
+    x.drawImage(storyBase(card, SS), 0, 0);
     x.globalAlpha = 0.18;
     x.fillStyle = "#1c2a3a";
     x.fillRect(26 * SS, 46 * SS, CW * SS, CH * SS);
@@ -3310,7 +3313,8 @@
       ].find((m) => MediaRecorder.isTypeSupported(m)) || ""
     );
   }
-  function recordVideo(card, o) {
+  // Plan B: graba en tiempo real (tarda lo mismo que dura el video)
+  function recordVideoLive(card, o) {
     o = o || {};
     return new Promise((resolve, reject) => {
       const mime = videoMime();
@@ -3339,6 +3343,141 @@
         else rec.stop();
       })();
     });
+  }
+
+
+  /* ----- Video rápido: se codifica sin esperar el tiempo real ----- */
+  const u32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const u16b = (n) => [(n >> 8) & 255, n & 255];
+  const str4 = (s) => [...s].map((c) => c.charCodeAt(0));
+  function box(type, ...parts) {
+    let len = 8;
+    parts = parts.map((p) => (p instanceof Uint8Array ? p : new Uint8Array(p)));
+    parts.forEach((p) => (len += p.length));
+    const out = new Uint8Array(len);
+    out.set([...u32(len), ...str4(type)], 0);
+    let o = 8;
+    parts.forEach((p) => {
+      out.set(p, o);
+      o += p.length;
+    });
+    return out;
+  }
+  // Empaqueta los cuadros H.264 en un archivo .mp4
+  function muxMp4(samples, desc, W, H, fps) {
+    const TS = fps * 100, // unidades por segundo
+      DUR = 100; // duración de cada cuadro
+    const n = samples.length,
+      ms = Math.round((n / fps) * 1000);
+    const matrix = [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x40, 0, 0];
+    const zero = (k) => new Array(k).fill(0);
+    const ftyp = box("ftyp", str4("isom"), u32(512), str4("isom"), str4("iso2"), str4("avc1"), str4("mp41"));
+    function moov(offset) {
+      const mvhd = box("mvhd", u32(0), u32(0), u32(0), u32(1000), u32(ms), u32(0x10000), u16b(0x100), zero(10), matrix, zero(24), u32(2));
+      const tkhd = box("tkhd", u32(3), u32(0), u32(0), u32(1), u32(0), u32(ms), zero(8), u16b(0), u16b(0), u16b(0), u16b(0), matrix, u32(W << 16), u32(H << 16));
+      const mdhd = box("mdhd", u32(0), u32(0), u32(0), u32(TS), u32(n * DUR), u16b(0x55c4), u16b(0));
+      const hdlr = box("hdlr", u32(0), u32(0), str4("vide"), zero(12), [86, 0]);
+      const vmhd = box("vmhd", u32(1), zero(8));
+      const dinf = box("dinf", box("dref", u32(0), u32(1), box("url ", u32(1))));
+      const avc1 = box("avc1", zero(6), u16b(1), zero(16), u16b(W), u16b(H), u32(0x480000), u32(0x480000), u32(0), u16b(1), zero(32), u16b(0x18), u16b(0xffff), box("avcC", new Uint8Array(desc)));
+      const stsd = box("stsd", u32(0), u32(1), avc1);
+      const stts = box("stts", u32(0), u32(1), u32(n), u32(DUR));
+      const keys = [];
+      samples.forEach((s, i) => s.key && keys.push(...u32(i + 1)));
+      const stss = box("stss", u32(0), u32(keys.length / 4), keys);
+      const stsc = box("stsc", u32(0), u32(1), u32(1), u32(n), u32(1));
+      const sizes = [];
+      samples.forEach((s) => sizes.push(...u32(s.data.length)));
+      const stsz = box("stsz", u32(0), u32(0), u32(n), sizes);
+      const stco = box("stco", u32(0), u32(1), u32(offset));
+      const stbl = box("stbl", stsd, stts, stss, stsc, stsz, stco);
+      const minf = box("minf", vmhd, dinf, stbl);
+      const mdia = box("mdia", mdhd, hdlr, minf);
+      return box("moov", mvhd, box("trak", tkhd, mdia));
+    }
+    const moovLen = moov(0).length;
+    const mdatLen = 8 + samples.reduce((a, s) => a + s.data.length, 0);
+    const head = moov(ftyp.length + moovLen + 8);
+    const mdat = new Uint8Array(mdatLen);
+    mdat.set([...u32(mdatLen), ...str4("mdat")], 0);
+    let o = 8;
+    samples.forEach((s) => {
+      mdat.set(s.data, o);
+      o += s.data.length;
+    });
+    return new Blob([ftyp, head, mdat], { type: "video/mp4" });
+  }
+
+  async function recordVideoFast(card, o) {
+    if (!global.VideoEncoder || !global.VideoFrame)
+      throw new Error("Sin WebCodecs");
+    const W = SW * 4,
+      H = SH * 4, // 720 x 1280: el pixel art queda nítido al escalar x4
+      fps = 24,
+      secs = o.seconds || 15,
+      n = Math.round(fps * secs);
+    const cfg = {
+      codec: "avc1.42001f",
+      width: W,
+      height: H,
+      bitrate: 3000000,
+      framerate: fps,
+      avc: { format: "avc" },
+    };
+    const sup = await VideoEncoder.isConfigSupported(cfg);
+    if (!sup || !sup.supported) throw new Error("Codec no disponible");
+    const samples = [];
+    let desc = null,
+      failure = null;
+    const enc = new VideoEncoder({
+      output: (chunk, meta) => {
+        if (meta && meta.decoderConfig && meta.decoderConfig.description && !desc)
+          desc = new Uint8Array(meta.decoderConfig.description).slice();
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        samples.push({ data, key: chunk.type === "key" });
+      },
+      error: (e) => (failure = e),
+    });
+    enc.configure(cfg);
+    const c = mk(W, H),
+      x = c.getContext("2d");
+    for (let i = 0; i < n; i++) {
+      if (failure) throw failure;
+      const t = i / fps;
+      storyDraw(x, card, { side: o.side, t, tilt: Math.sin(t * 1.6) * 0.25 }, 4);
+      const frame = new VideoFrame(c, {
+        timestamp: Math.round((i * 1e6) / fps),
+        duration: Math.round(1e6 / fps),
+      });
+      enc.encode(frame, { keyFrame: i % 48 === 0 });
+      frame.close();
+      while (enc.encodeQueueSize > 6) await tick();
+      if (i % 6 === 5) {
+        if (o.onProgress) o.onProgress(i / n);
+        await tick();
+      }
+    }
+    await enc.flush();
+    enc.close();
+    if (failure || !desc || samples.length < n / 2)
+      throw failure || new Error("Video incompleto");
+    return muxMp4(samples, desc, W, H, fps);
+  }
+
+  function videoSupported() {
+    return !!(global.VideoEncoder && global.VideoFrame) || !!videoMime();
+  }
+
+  // Intenta el modo rápido; si el celular no puede, graba en tiempo real
+  async function recordVideo(card, o) {
+    o = o || {};
+    try {
+      return await recordVideoFast(card, o);
+    } catch (e) {
+      if (o.onProgress) o.onProgress(0);
+      return recordVideoLive(card, o);
+    }
   }
 
   /* ===== Colección guardada en el navegador ===== */
@@ -3445,6 +3584,7 @@
     toGif,
     recordVideo,
     videoMime,
+    videoSupported,
     fileName,
     mount,
     save,

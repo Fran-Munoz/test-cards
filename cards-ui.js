@@ -216,9 +216,8 @@
     prepare("story-front", () => FSCards.toBlob(card, { side: "front", format: "jpeg" }));
     prepare("story-back", () => FSCards.toBlob(card, { side: "back", format: "jpeg" }));
     if (animated) {
-      prepare("gif-front", () => FSCards.toGif(card, { side: "front" }));
-      prepare("gif-back", () => FSCards.toGif(card, { side: "back" }));
-      if (FSCards.videoMime())
+      // primero el video (es lo que se comparte), después los GIF
+      if (FSCards.videoSupported())
         prepare("video", () =>
           FSCards.recordVideo(card, {
             side: "front",
@@ -230,6 +229,8 @@
           }),
         );
       else failed.video = true;
+      prepare("gif-front", () => FSCards.toGif(card, { side: "front" }));
+      prepare("gif-back", () => FSCards.toGif(card, { side: "back" }));
     }
 
     const KINDS = {
