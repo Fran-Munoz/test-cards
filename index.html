@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prueba de cartas</title>
+<link rel="stylesheet" href="cards.css">
+<style>
+  .hidden{display:none !important}
+  html,body{margin:0;min-height:100%}
+  body{background:#1d1916;color:#f4f4f4;font-family:Helvetica,Arial,sans-serif;padding:20px 16px 40px}
+  main{max-width:420px;margin:0 auto}
+  h1{font-size:16px;letter-spacing:.14em;text-transform:uppercase;margin:0 0 4px}
+  p.sub{margin:0 0 18px;font-size:13px;color:#a9a39b;line-height:1.4}
+  label{display:block;margin:12px 0 4px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#a9a39b}
+  input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:2px solid #f4f4f4;background:#2b2622;color:#fff;border-radius:0}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+  .grid .fs-btn{padding:16px 8px}
+  .grid .full{grid-column:1/-1}
+  ul{margin:22px 0 0;padding-left:18px;font-size:13px;line-height:1.6;color:#a9a39b}
+</style>
+</head>
+<body>
+<main>
+  <h1>Prueba de cartas</h1>
+  <p class="sub">Solo la parte final del juego: la carta, descargar y compartir. Nada de esto toca tu juego real.</p>
+
+  <label for="t-name">Nombre</label>
+  <input id="t-name" value="Fran" maxlength="21">
+  <label for="t-ig">Instagram (prueba uno largo, hasta 30 letras)</label>
+  <input id="t-ig" value="fran" maxlength="30" autocapitalize="none" autocorrect="off">
+
+  <div class="grid">
+    <button class="fs-btn" data-r="normal" type="button">Carta normal</button>
+    <button class="fs-btn" data-r="shiny" type="button">Shiny</button>
+    <button class="fs-btn" data-r="holo" type="button">Holo</button>
+    <button class="fs-btn" data-r="animated" type="button">Animada</button>
+    <button class="fs-btn ghost full" data-r="" type="button" style="color:#f4f4f4;border-color:#f4f4f4">Al azar</button>
+  </div>
+
+  <ul>
+    <li>Normal: Descargar baja directo 2 JPG (frente y reverso).</li>
+    <li>Especial: Descargar abre el cuadro con JPG o GIF.</li>
+    <li>Compartir: normal = foto, especial = video de 15 s.</li>
+    <li>El video tarda unos segundos en estar listo: el botón muestra el avance.</li>
+  </ul>
+</main>
+
+<!-- Lo mínimo que necesita la ventana de la carta -->
+<button id="btn-card" hidden></button>
+<button id="btn-again" hidden></button>
+<div id="cardmodal" class="hidden"></div>
+
+<script src="cards.js"></script>
+<script src="cards-ui.js"></script>
+<script>
+  var force = "";
+  // Fuerza la rareza elegida (solo para probar)
+  var realRoll = FSCards.roll;
+  FSCards.roll = function (o) { return realRoll(Object.assign({}, o, force ? { rarity: force } : {})); };
+  document.querySelectorAll("[data-r]").forEach(function (b) {
+    b.onclick = function () {
+      force = b.dataset.r;
+      var name = document.getElementById("t-name").value || "Fran";
+      var ig = document.getElementById("t-ig").value;
+      try { localStorage.setItem("fs-jugador", JSON.stringify({ name: name, ig: ig })); } catch (e) {}
+      document.getElementById("btn-card").click();
+      document.getElementById("btn-deal").click();
+    };
+  });
+</script>
+</body>
+</html>
