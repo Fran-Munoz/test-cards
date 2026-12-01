@@ -2700,9 +2700,8 @@
     T(g, card.serial, MR, fy + 15, P.mute, { align: "right" });
     dots(g, RARITIES[rar].stars, 4, ML, fy + 19, K, P.line);
     // crédito del creador, chiquito al pie del reverso
-    T(g, "CREADO POR @PANCHAGATOFLOREADO", CW / 2, fy + 27, P.mute, {
+    T(g, "POR @PANCHAGATOFLOREADO", CW / 2, fy + 28, P.mute, {
       align: "center",
-      spacing: 0,
     });
   }
 

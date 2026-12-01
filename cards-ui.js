@@ -259,11 +259,13 @@
       const key = useVideo ? "video" : "story-" + view.side;
       const ok = !!ready[key] || (useVideo && failed.video && !!ready["story-" + view.side]);
       shareBtn.disabled = !ok;
-      shareBtn.textContent = ok
-        ? "Compartir"
-        : useVideo
-          ? "Preparando video… " + Math.round(vprog * 100) + "%"
-          : "Preparando…";
+      shareBtn.textContent = ok ? "Compartir" : "Preparando para compartir…";
+      shareBtn.classList.toggle("busy", !ok);
+      // la barra de avance se llena mientras se graba el video
+      const pct = ok ? 0 : useVideo ? Math.round(vprog * 100) : 0;
+      shareBtn.style.background = pct
+        ? "linear-gradient(90deg, #c8372d " + pct + "%, #1b1b1d " + pct + "%)"
+        : "";
     }
     refresh();
     const sideTimer = setInterval(() => {
